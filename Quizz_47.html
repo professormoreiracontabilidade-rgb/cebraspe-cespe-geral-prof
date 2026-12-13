@@ -43,12 +43,26 @@ main.live .topic{margin:6px 0}
 #solution{scroll-margin-top:8px;font-size:20px}
 #solution .note{font-weight:750}
 footer{z-index:24}
-@media(min-width:940px){#stage.split{grid-template-columns:minmax(0,1.08fr) minmax(0,1fr)}#stage.split #boardbox{align-self:start;position:sticky;top:var(--dock)}#board .pad{height:500px}}
+@media(min-width:940px){#stage.split{grid-template-columns:minmax(0,1.08fr) minmax(0,1fr)}#stage.split #boardbox{align-self:start;position:relative;top:auto}#board .pad{height:500px}}
 @media(max-width:760px){#tools strong{display:none}#tools button{font-size:13px;padding:6px 8px}main.live article{padding:12px}#tools .second{padding-bottom:2px}#tools .sw{width:23px;height:23px;min-height:23px}#tools .reveal{order:-1}#tools .more{margin-left:0}}
 body.focus header,body.focus nav{display:none}body.focus main,body.focus footer{max-width:1500px!important}
+
+html{scrollbar-gutter:stable;overflow-anchor:none}
+html.writing{overflow:hidden;overscroll-behavior:none}
+body.inking .sheet,body.inking .sheet canvas{touch-action:none;overscroll-behavior:none;-webkit-touch-callout:none}
+#tools .second{min-height:50px;scrollbar-width:none}
+#tools .second::-webkit-scrollbar{display:none}
+#tools #memo{flex:0 0 330px;width:330px;white-space:normal;line-height:16px;height:36px;display:flex;align-items:center}
+#tools #widthInk{flex:0 0 86px;width:86px}
+#tools button:active{transform:none}
+#tools button.on[data-tool="move"]{background:#bfefff}
+#boardbox{min-width:0}
+#board{contain:layout paint;overflow-anchor:none}
+.sheet canvas{width:100%;height:100%}
+body.inking .sheet canvas{cursor:var(--inkCursor,crosshair)}
 </style>
 <div id="tools"><div><strong>Modo Professor</strong>
-<button class="lesson on" data-tool="move">Mover</button><button class="lesson" data-tool="pen">✎ Caneta</button><button class="lesson" data-tool="high">Marca-texto</button><button class="lesson" data-tool="rub">Borracha</button>
+<button class="lesson on" data-tool="move">↕ Mover</button><button class="lesson" data-tool="pen">✎ Caneta</button><button class="lesson" data-tool="high">Marca-texto</button><button class="lesson" data-tool="rub">Borracha</button>
 <button class="lesson" onclick="undoInk()">↶ Desfazer</button><button class="lesson" onclick="clearInk()">Limpar</button>
 <button class="lesson" onclick="boardToggle()" id="boardbtn">Quadro</button>
 <button class="lesson reveal" onclick="unveil()" id="solutionbtn">Ver resolução</button>
@@ -66,7 +80,16 @@ function save(){try{localStorage.setItem(key,JSON.stringify({a,i}))}catch{}}
 const $=id=>document.getElementById(id),dock=$('tools'),cache={},colors={pen:'#dc1228',high:'#ffdf00'},sizes={pen:3,high:24,rub:30}
 let tool='move',displayInk=true,inkId='',model=null,boardOn=false,activeStroke=null,observer=null
 function recalc(){document.documentElement.style.setProperty('--dock',dock.offsetHeight+12+'px')}
+function penIcon(t){
+ const color=colors[t]||'#f9a8ba'
+ const design=t==='rub'?'<path fill="#f88c9c" d="M2 21L17 6Q19 4 21 6L27 12Q29 14 27 16L14 29H10Z"/><path fill="white" d="M2 21L8 15L18 25L14 29H10Z"/>':t==='high'?'<path d="M2 29L3 24L9 19L13 23L8 29Z" fill="'+color+'"/><path d="M6 18L22 2L30 10L14 26Z" fill="'+color+'"/><path d="M9 15L17 23" fill="none"/>':'<path fill="white" d="M2 29L6 19L12 25Z"/><path fill="'+color+'" d="M5 20L22 3Q24 1 26 3L29 6Q31 8 29 10L12 26Z"/><path d="M19 6L26 13M7 18L14 24M2 29L6 25" fill="none"/><path d="M10 17L19 8" stroke="white" fill="none"/>'
+ const svg='<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><g stroke="#121d35" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">'+design+'</g></svg>'
+ return 'url("data:image/svg+xml,'+encodeURIComponent(svg)+'") 2 29, crosshair'
+}
 function pick(t){
+ document.documentElement.classList.toggle('writing',t!=='move')
+ document.documentElement.style.setProperty('--inkCursor',penIcon(t))
+
  tool=t
  if(t!=='move'&&!displayInk)showInk()
  document.body.classList.toggle('inking',t!=='move')
@@ -87,11 +110,15 @@ function stash(){
  catch{$('memo').textContent='Sem armazenamento. Traços só nesta sessão.'}
 }
 function redraw(c){
- if(!c||!c.parentElement||!model)return
+ if(!c||!c.parentElement||!model||activeStroke?.s.id===c.id)return
  let box=c.parentElement,W=box.clientWidth,H=box.clientHeight
  if(!W||!H)return
  let d=Math.min(devicePixelRatio||1,2,7000/H,Math.sqrt(12000000/W/H))
- c.width=Math.round(W*d);c.height=Math.round(H*d);c.style.width=W+'px';c.style.height=H+'px'
+ let nx=Math.round(W*d),ny=Math.round(H*d)
+ if(c.width!==nx)c.width=nx
+ if(c.height!==ny)c.height=ny
+ let clean=c.getContext('2d');clean.setTransform(1,0,0,1,0,0);clean.clearRect(0,0,nx,ny)
+ c.dims=W+'x'+H
  const ctx=c.getContext('2d')
  ctx.setTransform(d,0,0,d,0,0);ctx.lineCap='round';ctx.lineJoin='round'
  for(const s of model.strokes)if(s.id===c.id)trace(ctx,s,W,H,0)
@@ -105,21 +132,21 @@ function trace(ctx,s,W,H,from){
  for(let j=from+1;j<s.pts.length;j++){p=s.pts[j];ctx.lineTo(p[0]*W,p[1]*h)}
  ctx.stroke()
 }
-function point(c,e){let r=c.getBoundingClientRect();return [Math.round(10000*(e.clientX-r.left)/r.width)/10000,c.id==='paper'?Math.round(e.clientY-r.top):Math.round(10000*(e.clientY-r.top)/r.height)/10000]}
+function point(c,e){let r=activeStroke?.rect||c.getBoundingClientRect();return [Math.round(10000*(e.clientX-r.left)/r.width)/10000,c.id==='paper'?Math.round(e.clientY-r.top):Math.round(10000*(e.clientY-r.top)/r.height)/10000]}
 function wire(c){
- observer.observe(c.parentElement)
+ observer.observe(c.parentElement);c.oncontextmenu=e=>e.preventDefault()
  c.onpointerdown=e=>{
  if(activeStroke||tool==='move'||e.button!==0)return
  e.preventDefault();c.setPointerCapture(e.pointerId)
  let s={id:c.id,mode:tool,width:sizes[tool],color:colors[tool]||'#000000',pts:[point(c,e)]}
- activeStroke={pid:e.pointerId,s};model.strokes.push(s)
+ activeStroke={pid:e.pointerId,s,rect:c.getBoundingClientRect()};model.strokes.push(s)
  trace(c.getContext('2d'),s,c.clientWidth,c.clientHeight,0)
  }
  c.onpointermove=e=>{
  if(activeStroke?.pid!==e.pointerId)return
  let s=activeStroke.s;s.pts.push(point(c,e));trace(c.getContext('2d'),s,c.clientWidth,c.clientHeight,s.pts.length-2)
  }
- c.onpointerup=c.onlostpointercapture=c.onpointercancel=e=>{if(activeStroke?.pid===e.pointerId){activeStroke=null;redraw(c);stash()}}
+ c.onpointerup=c.onlostpointercapture=c.onpointercancel=e=>{if(activeStroke?.pid===e.pointerId){activeStroke=null;if(c.dims!==c.parentElement.clientWidth+'x'+c.parentElement.clientHeight||tool==='high')redraw(c);stash()}}
  redraw(c)
 }
 function undoInk(){if(!model||!model.strokes.length)return;let s=model.strokes.pop();redraw($(s.id));stash()}
@@ -131,8 +158,8 @@ function boardToggle(){
  $('boardbtn').classList.toggle('on',boardOn)
  if(boardOn){redraw($('paper'));if(innerWidth<940)$('boardbox').scrollIntoView({block:'start'})}
 }
-function grow(){model.more+=360;$('pad').style.height=(500+model.more)+'px';stash();redraw($('paper'))}
-function unveil(){
+function grow(){pick("move");model.more+=360;$('pad').style.height=(500+model.more)+'px';stash();redraw($('paper'))}
+function unveil(){pick("move");
  const el=$('solution');el.hidden=!el.hidden
  $('solutionbtn').textContent=el.hidden?'Ver resolução':'Ocultar resolução'
  if(!el.hidden){redraw($('explain'));el.scrollIntoView({block:'start'})}else $('work').scrollIntoView({block:'start'})
@@ -151,7 +178,7 @@ function prepareTeacher(reveal=false){
  $('memo').textContent=model.strokes.length?'Anotações recuperadas.':'Use Mover para rolar a página e as tabelas.'
  $('pad').style.height=(500+model.more)+'px'
  $('boardbox').hidden=!boardOn;$('stage').classList.toggle('split',boardOn);$('boardbtn').classList.toggle('on',boardOn)
- observer=new ResizeObserver(entries=>{for(const e of entries)redraw(e.target.querySelector('canvas'))})
+ observer=new ResizeObserver(entries=>{for(const e of entries){const c=e.target.querySelector('canvas');if(c&&c.dims!==e.target.clientWidth+'x'+e.target.clientHeight)redraw(c)}})
  m.querySelectorAll('canvas').forEach(wire)
  recalc();if(reveal)unveil()
 }
@@ -167,14 +194,14 @@ document.addEventListener('keydown',e=>{
  if(!model||['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName)||e.altKey)return
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undoInk();return}
  if(e.ctrlKey||e.metaKey)return
- if(e.key==='Escape')pick('move')
+ if(e.key==='Escape'||e.key.toLowerCase()==='m')pick('move');if(e.key.toLowerCase()==='c')pick('pen')
  if(e.key.toLowerCase()==='r')unveil()
  if(e.key==='ArrowRight'&&i+1<N&&!review)go(i+1)
  if(e.key==='ArrowLeft'&&i>0&&!review)go(i-1)
 })
 new ResizeObserver(recalc).observe(dock)
 
-function home(){review=false;show(`<section><label>CURSO DE CONTABILIDADE PROFESSOR MOREIRA</label><svg viewBox="0 0 132 90" fill="none" stroke="#fff0db" stroke-width="3" stroke-linejoin="round"><path d="M66 26Q36 8 10 14V70Q40 65 66 82Q92 65 122 70V14Q96 8 66 26V82M2 24V79Q15 73 58 86M130 24V79Q101 73 74 86"/><path d="M23 30L51 36M23 42L51 48M23 54L44 58M80 45L88 53L109 30"/></svg><small>CEBRASPE - CESPE</small><h2>CONTABILIDADE GERAL</h2><h1>QUIZZ ${num}</h1><p>${data[0].n} a ${data[N-1].n} • Certo ou errado</p></section><div class="topic">CPC 16 – Estoques e valor realizável líquido (VRL)<small>3 questões · 461, 467, 469</small></div><div class="topic">Estoques – Métodos de avaliação<small>1 questão · 462</small></div><div class="topic">Estoques e ativo circulante<small>5 questões · 463, 464, 465, 466, 468</small></div><div class="topic">CMV, receita e resultado com mercadorias<small>1 questão · 470</small></div><article><h2>${N} questões comentadas</h2>Use a caneta no enunciado ou abra o quadro para calcular. Clique em <b>Ver resolução</b> para revelar o gabarito sem registrar resposta. Use <b>Mover</b> para rolar a página.${V<N?'<p class="card">Questões anuladas ficam fora da nota. A pontuação considera '+V+' itens válidos.</p>':''}${done()?'<p>'+done()+' de '+N+' respondidas</p><progress max='+N+' value='+done()+'></progress>':''}${btn(done()==N?'Ver resultado':done()?'Continuar de onde parei':'Começar aula →',done()==N?'result()':'go(i)','wide primary')}${done()?btn('Reiniciar','resetQuiz()','wide'):''}</article><small>Questões CESPE e CEBRASPE • Fonte dos enunciados e gabaritos — coletânea TEC Concursos fornecida ao curso. Os comentários consideram o contexto das provas.</small>`)}
+function home(){review=false;show(`<section><label>CURSO DE CONTABILIDADE PROFESSOR MOREIRA</label><svg viewBox="0 0 132 90" fill="none" stroke="#fff0db" stroke-width="3" stroke-linejoin="round"><path d="M66 26Q36 8 10 14V70Q40 65 66 82Q92 65 122 70V14Q96 8 66 26V82M2 24V79Q15 73 58 86M130 24V79Q101 73 74 86"/><path d="M23 30L51 36M23 42L51 48M23 54L44 58M80 45L88 53L109 30"/></svg><small>CEBRASPE - CESPE</small><h2>CONTABILIDADE GERAL</h2><h1>QUIZZ ${num}</h1><p>${data[0].n} a ${data[N-1].n} • Certo ou errado</p></section><div class="topic">CPC 16 – Estoques e valor realizável líquido (VRL)<small>3 questões · 461, 467, 469</small></div><div class="topic">Estoques – Métodos de avaliação<small>1 questão · 462</small></div><div class="topic">Estoques e ativo circulante<small>5 questões · 463, 464, 465, 466, 468</small></div><div class="topic">CMV, receita e resultado com mercadorias<small>1 questão · 470</small></div><article><h2>${N} questões comentadas</h2>Use a caneta no enunciado ou abra o quadro para calcular. Clique em <b>Ver resolução</b> para revelar o gabarito sem registrar resposta. A página trava durante a escrita. Use <b>Mover</b> ou a tecla M para rolar e C para voltar à caneta.${V<N?'<p class="card">Questões anuladas ficam fora da nota. A pontuação considera '+V+' itens válidos.</p>':''}${done()?'<p>'+done()+' de '+N+' respondidas</p><progress max='+N+' value='+done()+'></progress>':''}${btn(done()==N?'Ver resultado':done()?'Continuar de onde parei':'Começar aula →',done()==N?'result()':'go(i)','wide primary')}${done()?btn('Reiniciar','resetQuiz()','wide'):''}</article><small>Questões CESPE e CEBRASPE • Fonte dos enunciados e gabaritos — coletânea TEC Concursos fornecida ao curso. Os comentários consideram o contexto das provas.</small>`)}
 function resetQuiz(){if(confirm('Apagar as respostas deste quiz e recomeçar?')){a={};review=false;go(0)}}
 function menu(){review=false;show('<article><label>QUIZZ '+num+'</label><h2>Índice de questões</h2><p>'+score()+' acertos · '+errors().length+' erros · '+(N-done())+' pendentes</p><div class=grid>'+ids.map(j=>btn(data[j].n+mark(j),'go('+j+')',state(j))).join('')+'</div>'+(V<N?'<p>• Anulada, sem pontuação</p>':'')+'</article>',btn('Início','home()')+btn(done()==N?'Resultado':'Continuar',done()==N?'result()':'go(i)','primary'))}
 function go(j,reveal=false){i=j;save();let {n,src,body,k,notes}=data[i],answered=i in a,seq=review?errors():ids,pos=seq.indexOf(i),next=seq[pos+1],end=next===undefined,all=done()==N
